@@ -14,3 +14,6 @@ launch.json
 
 # .env
 .env
+
+# llm generated file
+requirements.md

@@ -98,7 +98,7 @@ def count_f_req_attempts(state: AgentState) -> AgentState:
     cur_advice_ansd = state["llm_q_cur_answered"]
 
     if llm_advice:
-        print(f"LLM的問題 - {cur_advice_ansd + 1}/{cur_advice_count}")
+        print(f"請回覆LLM對需求的疑問 - {cur_advice_ansd + 1}/{cur_advice_count}")
         adv = llm_advice.pop()
         f_req_input = input(f"{adv}: ")
         state["llm_q_total_answered"] += 1
@@ -131,6 +131,7 @@ def sum_and_score_f_req(state: AgentState) -> AgentState:
     req = state["req_desc"]
     # invoke model to get f_req_completeness score and advices about the functional requirements
     chain = _build_chain(sum_and_score_fr_prompt) | JsonOutputParser()
+    
     print("--- invoking LLM for summary, completeness score and requirement refine... ---")
     response = chain.invoke({
         "functional_requirements": _format_context(req)
@@ -206,7 +207,14 @@ def review_schema_hitl(state: AgentState) -> Command[Literal["finalize", "fr"]]:
     if review.get("approved") is True:
         return Command(goto="finalize")
     else:
-        return Command(goto="fr")
+        # reset score and extend req_min_attempt to enable requirement input
+        return Command(
+            goto="fr",
+            update={
+                "req_min_attempt": state["req_min_attempt"] + 3,
+                "req_complete_score": 0,
+            }
+        )
 
 def finalize(state: AgentState) -> AgentState:
     llm_gen_schema = state["llm_gen_schema"]
@@ -254,26 +262,6 @@ def main():
     app = graph.compile(checkpointer=checkpointer)
     config = {"configurable": {"thread_id": "1"}}
 
-    # try stream
-    # initial = app.stream_events(
-    #     {
-    #         "f_req_desc": [],
-    #         "f_req_completeness_score": 0,
-    #         "f_req_score_threshold": 7,
-    #         "f_req_attempts": 0,
-    #         "f_req_attempt_min": 5,
-    #         "f_req_llm_advice": [],
-    #         "f_req_llm_advice_limit": 3,
-    #     },
-    #     config=config,
-    #     version="v3",
-    # )
-    # _ = initial.output
-    # print(initial.interrupts)
-    # resumed = app.stream_events(Command(resume=True), config=config, version="v3")
-    # print(resumed.output["status"])
-
-    #chunk response
     state = {
         "req_desc": [],
         "req_complete_score": 0,
@@ -288,29 +276,23 @@ def main():
         "llm_advice_round_limit": 3,
         "llm_refined_schema": [],
     }
-    # for chunk in app.stream(state, config, stream_mode="values", version="v2", ):
-    #     if chunk["type"] == "values":
-    #         print(f"f_req_desc: {chunk["data"]["f_req_desc"]}")
 
-    # invoke
-    result = app.invoke(
-        state,
-        config,
-    )
+    # app.stream until no interrupt
+    stream_input = state
+    while True:
+        interrupted = None
 
-    if "__interrupt__" in result:
-        interrupt_data = result["__interrupt__"][0].value
-
-        print(interrupt_data["question"])
-        print(interrupt_data["details"])
+        for chunk in app.stream(stream_input, config, stream_mode=["values"], version="v2"):
+            if chunk.get("interrupts"):
+                interrupted = chunk["interrupts"][0].value
+                print(interrupted["question"])
+                print(interrupted["details"])
+        if interrupted is None:
+            break
 
         answer = input("要實作需求大綱嗎? (y/n): ").strip().lower()
         approved = answer in ["y", "yes"]
-
-        app.invoke(
-            Command(resume={"approved": approved}),
-            config=config,
-        )
+        stream_input = Command(resume={"approved": approved})
 
 if __name__ == "__main__":
     main()
