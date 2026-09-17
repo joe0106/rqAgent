@@ -35,10 +35,6 @@ class AgentState(TypedDict):
     llm_advice_total: int
     # LLM的建議問題，總共回答了幾個
     llm_q_total_answered: int
-    # LLM的建議問題，目前回合回答了幾個
-    llm_q_cur_answered: int
-    # LLM的建議問題，目前的回合有幾個問題
-    llm_q_cur_count: int
     # LLM的建議環節，最多幾個回合
     llm_advice_round_limit: int
 
@@ -94,19 +90,16 @@ def count_f_req_attempts(state: AgentState) -> AgentState:
     min_f_req = state["req_min_attempt"]
     att_f_req = state["req_total_attempts"]
     llm_advice = state["llm_advice_list"]
-    cur_advice_count = state["llm_q_cur_count"]
-    cur_advice_ansd = state["llm_q_cur_answered"]
 
     if llm_advice:
-        print(f"請回覆LLM對需求的疑問 - {cur_advice_ansd + 1}/{cur_advice_count}")
         adv = llm_advice.pop()
-        f_req_input = input(f"{adv}: ")
+        f_req_input = input(f"請回覆LLM對需求的疑問 - {att_f_req + 1}/{min_f_req} - {adv}: \n答覆: ")
         state["llm_q_total_answered"] += 1
-        state["llm_q_cur_answered"] += 1
+        state["req_total_attempts"] += 1
         state["req_desc"].append(f"{adv}: {f_req_input}")
     else:
         if att_f_req < min_f_req:
-            f_req_input = input(f"請敘述功能性需求 - {att_f_req + 1}/{min_f_req}: ")
+            f_req_input = input(f"請敘述功能性需求 - {att_f_req + 1}/{min_f_req}: \n輸入: ")
             state["req_desc"].append(f_req_input)
             state["req_total_attempts"] += 1
 
@@ -145,8 +138,6 @@ def sum_and_score_f_req(state: AgentState) -> AgentState:
     advice_count = len(advice)
     state["llm_advice_list"] = advice
     state["llm_advice_total"] += advice_count
-    state["llm_q_cur_count"] = advice_count
-    state["llm_q_cur_answered"] = 0
     # accumulate refined fr
     state["llm_refined_schema"] += response["refined_fr"]
 
@@ -162,6 +153,7 @@ def sum_and_score_f_req(state: AgentState) -> AgentState:
 
 def f_req_completed(state: AgentState):
     """檢查功能性需求的分數是否通過門檻、是否還有llm建議、llm是否還能追加問題"""
+    print("--- scoring requirement completeness... ---")
     llm_adv = state["llm_advice_list"]
     llm_adv_round_left = state["llm_advice_round_limit"]
     score = state["req_complete_score"]
@@ -174,7 +166,7 @@ def f_req_completed(state: AgentState):
             (llm_advice_count > 0 and llm_advice_aswrd >= llm_advice_count)):
         return "wrapup"
     else:
-        print(f"--- requirement completeness score: {score} / {threshold} ---")
+        print(f"分數: {score} / {threshold}")
         return "resumeFuncReq"
 
 # Wrapup and finalize
@@ -271,8 +263,6 @@ def main():
         "llm_advice_list": [],
         "llm_advice_total": 0,
         "llm_q_total_answered": 0,
-        "llm_q_cur_answered": 0,
-        "llm_q_cur_count": 0,
         "llm_advice_round_limit": 3,
         "llm_refined_schema": [],
     }
