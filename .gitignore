@@ -17,3 +17,6 @@ launch.json
 
 # llm generated file
 requirements.md
+
+# prompt example
+prompt_examples.txt

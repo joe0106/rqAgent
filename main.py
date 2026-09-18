@@ -69,9 +69,24 @@ tools = [save]
 llm = ChatGoogleGenerativeAI(
     #model="gemini-3.5-flash",
     model="gemini-3.1-flash-lite",
-    temperature=1.0,
+    temperature=0.7,
     max_output_tokens=5000,
 ).bind_tools(tools=tools)
+
+def _message_text(message):
+    "將message中的content解析成str"
+    content = getattr(message, "content", message)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                parts.append(item.get("text", ""))
+        return "".join(parts)
+    return str(content)
 
 def _format_context(context: List[str]):
     """combine user's functional requirements into a formatted string"""
@@ -92,11 +107,12 @@ def count_f_req_attempts(state: AgentState) -> AgentState:
     llm_advice = state["llm_advice_list"]
 
     if llm_advice:
-        adv = llm_advice.pop()
+        adv = llm_advice[0]
         f_req_input = input(f"請回覆LLM對需求的疑問 - {att_f_req + 1}/{min_f_req} - {adv}: \n答覆: ")
         state["llm_q_total_answered"] += 1
         state["req_total_attempts"] += 1
         state["req_desc"].append(f"{adv}: {f_req_input}")
+        state["llm_advice_list"] = llm_advice[1:]
     else:
         if att_f_req < min_f_req:
             f_req_input = input(f"請敘述功能性需求 - {att_f_req + 1}/{min_f_req}: \n輸入: ")
@@ -164,24 +180,26 @@ def f_req_completed(state: AgentState):
     if score > threshold or \
         (not llm_adv or llm_adv_round_left <= 0 or \
             (llm_advice_count > 0 and llm_advice_aswrd >= llm_advice_count)):
+        print(f"分數: {score}/{threshold}，或LLM建議回合已達上限")
         return "wrapup"
     else:
-        print(f"分數: {score} / {threshold}")
+        print(f"分數: {score}/{threshold}")
         return "resumeFuncReq"
 
 # Wrapup and finalize
 def wrapup_generate_schema(state: AgentState) -> AgentState:
     remastered_requirements = "\n".join(state["llm_refined_schema"]) + "\n"
     # invoke llm get schema
-    chain = _build_chain(generate_schema_prompt)
+    print("\n--- generating requirement draft... ---")
+    chain = _build_chain(generate_schema_prompt).with_config(tags = ["draft_stream"])
     llm_gen_schema = chain.invoke({
         "requirements": remastered_requirements
     })
     state["llm_gen_schema"] = llm_gen_schema.text
 
     # invoke llm create outline of schema
-    chain = _build_chain(generate_schema_prompt_outline)
-    print("--- invoking LLM for outline of schema... ---")
+    print("\n--- generating schema outline... ---")
+    chain = _build_chain(generate_schema_prompt_outline).with_config(tags = ["draft_stream"])
     short_schema = chain.invoke({
         "schema": llm_gen_schema.text
     })
@@ -193,6 +211,7 @@ def review_schema_hitl(state: AgentState) -> Command[Literal["finalize", "fr"]]:
     short_schema = state["llm_gen_short_schema"]
     # HITL
     review = interrupt({
+        "kind": "schema_review",
         "question": "--- 回答「y/yes」來詳細撰寫需求項目；回答「n/no」更詳細述敘你的需求 ---",
         "details": f"需求大綱：\n{short_schema}"
     })
@@ -272,11 +291,23 @@ def main():
     while True:
         interrupted = None
 
-        for chunk in app.stream(stream_input, config, stream_mode=["values"], version="v2"):
-            if chunk.get("interrupts"):
+        for chunk in app.stream(stream_input, config, stream_mode=["values", "messages"], version="v2"):
+            if chunk["type"] == "messages":
+                data = chunk["data"]
+                msg, metadata = data
+                node = metadata.get("langgraph_node")
+                tags = metadata.get("tags", [])
+                if node == "wrapup" and "draft_stream" in tags:
+                    text = _message_text(msg)
+                    if text:
+                        print(text, end="", flush=True)
+
+            if chunk["type"] == "values" and chunk.get("interrupts"):
                 interrupted = chunk["interrupts"][0].value
-                print(interrupted["question"])
-                print(interrupted["details"])
+                if interrupted.get("kind") == "schema_review":
+                    print()
+                if interrupted.get("question"):
+                    print(interrupted["question"])
         if interrupted is None:
             break
 
