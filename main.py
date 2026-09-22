@@ -1,23 +1,27 @@
-from typing import TypedDict, List, Literal
+from typing import TypedDict, List, Literal, Annotated
 from langgraph.graph import StateGraph, START, END
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt, Command
-from langchain_core.messages import HumanMessage
+from langgraph.graph.message import add_messages
 from langchain_core.tools import tool
 from langchain_core.prompts import PromptTemplate
+from langchain_core.messages import AIMessage
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.checkpoint.memory import InMemorySaver
 from prompt import (
     sum_and_score_fr_prompt,
     generate_schema_prompt,
-    generate_schema_prompt_outline
+    generate_schema_prompt_outline,
+    analyze_user_desired_next_step,
+    answer_draft_question
 )
 from dotenv import load_dotenv
 
 load_dotenv()
 
 class AgentState(TypedDict):
+    messages: Annotated[list, add_messages]
     # 描述
     req_desc: List[str]
     # 使用者描述完成度分數，最高10
@@ -45,21 +49,40 @@ class AgentState(TypedDict):
     # LLM generated short schema
     llm_gen_short_schema: str
 
+    # user response to draft
+    review_response: str
+    # user desired action
+    review_action: Literal["save", "improve", "reset_state", "ask"]
+
+def get_new_state():
+    return {
+        "req_desc": [],
+        "req_complete_score": 0,
+        "req_score_threshold": 8,
+        "req_total_attempts": 0,
+        "req_min_attempt": 5,
+        "llm_advice_list": [],
+        "llm_advice_total": 0,
+        "llm_q_total_answered": 0,
+        "llm_advice_round_limit": 3,
+        "llm_refined_schema": [],
+    }
+
 @tool
-def save(state: AgentState, filename: str) -> str:
-    """將目前的email草稿存至一個markdownfile中並且結束流程
+def save(md_content: str, filename: str) -> str:
+    """將目前的需求草稿存至一個markdownfile中並且結束流程
 
     Args:
+        md_content: 檔案內容
         filename: 儲存檔名
     """
-    remastered_requirements = "\n".join(state["llm_refined_schema"]) + "\n"
     if not filename.endswith('.md'):
         filename = f"{filename}.md"
 
     try:
         with open(filename, 'w') as file:
-            file.write(remastered_requirements)
-        print(f"需求內容email草稿已經存檔至: {filename}")
+            file.write(md_content)
+        print(f"--- 需求內容email草稿已經存檔至: {filename} ---")
         return f"需求內容email草稿已成功存檔至 '{filename}' 中"
     except Exception as e:
         return f"檔案存檔失敗: {str(e)}"
@@ -105,10 +128,11 @@ def count_f_req_attempts(state: AgentState) -> AgentState:
     min_f_req = state["req_min_attempt"]
     att_f_req = state["req_total_attempts"]
     llm_advice = state["llm_advice_list"]
+    llm_round_limit = state["llm_advice_round_limit"]
 
     if llm_advice:
         adv = llm_advice[0]
-        f_req_input = input(f"請回覆LLM對需求的疑問 - {att_f_req + 1}/{min_f_req} - {adv}: \n答覆: ")
+        f_req_input = input(f"請回覆LLM對需求的疑問(LLM剩餘回合:{llm_round_limit}) - {att_f_req + 1}/{min_f_req} - {adv}: \n答覆: ")
         state["llm_q_total_answered"] += 1
         state["req_total_attempts"] += 1
         state["req_desc"].append(f"{adv}: {f_req_input}")
@@ -141,7 +165,7 @@ def sum_and_score_f_req(state: AgentState) -> AgentState:
     # invoke model to get f_req_completeness score and advices about the functional requirements
     chain = _build_chain(sum_and_score_fr_prompt) | JsonOutputParser()
     
-    print("--- invoking LLM for summary, completeness score and requirement refine... ---")
+    print("\n--- invoking LLM for summary, completeness score and requirement refine... ---")
     response = chain.invoke({
         "functional_requirements": _format_context(req)
     })
@@ -169,14 +193,15 @@ def sum_and_score_f_req(state: AgentState) -> AgentState:
 
 def f_req_completed(state: AgentState):
     """檢查功能性需求的分數是否通過門檻、是否還有llm建議、llm是否還能追加問題"""
-    print("--- scoring requirement completeness... ---")
+    print("\n--- scoring requirement completeness... ---")
     llm_adv = state["llm_advice_list"]
     llm_adv_round_left = state["llm_advice_round_limit"]
     score = state["req_complete_score"]
     threshold = state["req_score_threshold"]
     llm_advice_aswrd = state["llm_q_total_answered"]
     llm_advice_count = state["llm_advice_total"]
-
+    # 若分數高於門檻 或
+    # llm沒有其他建議 或 llm回合數用盡 或 user回答數>=LLM問題數
     if score > threshold or \
         (not llm_adv or llm_adv_round_left <= 0 or \
             (llm_advice_count > 0 and llm_advice_aswrd >= llm_advice_count)):
@@ -207,36 +232,67 @@ def wrapup_generate_schema(state: AgentState) -> AgentState:
 
     return state
 
-def review_schema_hitl(state: AgentState) -> Command[Literal["finalize", "fr"]]:
+def review_schema_hitl(state: AgentState) -> AgentState:
     short_schema = state["llm_gen_short_schema"]
     # HITL
     review = interrupt({
         "kind": "schema_review",
-        "question": "--- 回答「y/yes」來詳細撰寫需求項目；回答「n/no」更詳細述敘你的需求 ---",
+        # "question": "--- 回答「y/yes」來詳細撰寫需求項目；回答「n/no」更詳細述敘你的需求 ---",
+        "question": "\n--- 回應「存檔」/「s」/「save」來存檔，或是執行其他動作 ---",
         "details": f"需求大綱：\n{short_schema}"
     })
-    if review.get("approved") is True:
-        return Command(goto="finalize")
+    state["review_response"] = review.get("response")
+
+    return state
+        
+def classify_review_action(state: AgentState) -> AgentState:
+    chain = _build_chain(analyze_user_desired_next_step)
+    user_desire = chain.invoke({
+        "user_response": state["review_response"]
+    })
+
+    state["review_action"] = user_desire.text
+    return state
+
+def route_review_action(state: AgentState):
+    review_action = state["review_action"]
+    review_response = state["review_response"]
+    # if action is save, " and review_response[-1]" -> tool call must be true
+    if review_action == "save":
+        return "save"
+    elif review_action == "improve":
+        return "impove"
+    elif review_action == "reset_state":
+        return "reset_state"
     else:
-        # reset score and extend req_min_attempt to enable requirement input
-        return Command(
-            goto="fr",
-            update={
-                "req_min_attempt": state["req_min_attempt"] + 3,
-                "req_complete_score": 0,
-            }
-        )
+        return "ask"
 
-def finalize(state: AgentState) -> AgentState:
-    llm_gen_schema = state["llm_gen_schema"]
-    filename = "requirements.md"
-    try:
-        with open(filename, 'w') as file:
-            file.write(llm_gen_schema)
-        print(f"詳細需求內容email草稿已經存檔至: {filename}")
-    except Exception as e:
-        print(f"檔案存檔失敗: {str(e)}")
+def improve_schema_description(state: AgentState) -> Command[Literal["fr"]]:
+    """reset score and extend req_min_attempt to enable requirement input"""
+    print("\n--- 準備回到需求優化階段... ---")
+    return Command(
+        goto="fr",
+        update={
+            "req_min_attempt": state["req_min_attempt"] + 3,
+            "req_complete_score": 0,
+        }
+    )
 
+def reset_state(state: AgentState) -> AgentState:
+    """重置state，需求的敘述重新開始進行"""
+    print("\n--- 正在重置需求記憶，準備重新敘述需求... ---")
+    state = get_new_state()
+    return state
+
+def answer_draft_q(state: AgentState) -> AgentState:
+    """使用者檢視LLM的草稿後提出的問題答覆"""
+    print("\n--- 正在呼叫LLM解答你的問題... ---")
+    chain = _build_chain(answer_draft_question)
+    llm_response = chain.invoke({
+        "user_question": state["review_response"],
+        "schema": _format_context(state["llm_refined_schema"])
+    })
+    print(f"\n{llm_response.text}")
     return state
 
 def main():
@@ -247,7 +303,13 @@ def main():
     graph.add_node("scoreFr", sum_and_score_f_req)
     graph.add_node("wrapup", wrapup_generate_schema)
     graph.add_node("review", review_schema_hitl)
-    graph.add_node("finalize", finalize)
+    graph.add_node("classify_review", classify_review_action)
+    graph.add_node("improve", improve_schema_description)
+    graph.add_node("reset", reset_state)
+    graph.add_node("answer", answer_draft_q)
+
+    tool_node = ToolNode(tools=tools)
+    graph.add_node("tools", tool_node)
 
     graph.add_edge(START, "fr")
     graph.add_conditional_edges(
@@ -267,24 +329,27 @@ def main():
         }
     )
     graph.add_edge("wrapup", "review")
-    graph.add_edge("finalize", END)
+    graph.add_edge("review", "classify_review")
+    graph.add_conditional_edges(
+        "classify_review",
+        route_review_action,
+        {
+            "save": "tools",
+            "improve": "improve",
+            "reset_state": "reset",
+            "ask": "answer"
+        }
+    )
+    graph.add_edge("tools", END)
+    graph.add_edge("improve", "fr")
+    graph.add_edge("reset", "fr")
+    graph.add_edge("answer", "review")
 
     checkpointer = InMemorySaver()
     app = graph.compile(checkpointer=checkpointer)
     config = {"configurable": {"thread_id": "1"}}
 
-    state = {
-        "req_desc": [],
-        "req_complete_score": 0,
-        "req_score_threshold": 8,
-        "req_total_attempts": 0,
-        "req_min_attempt": 5,
-        "llm_advice_list": [],
-        "llm_advice_total": 0,
-        "llm_q_total_answered": 0,
-        "llm_advice_round_limit": 3,
-        "llm_refined_schema": [],
-    }
+    state = get_new_state()
 
     # app.stream until no interrupt
     stream_input = state
@@ -297,7 +362,7 @@ def main():
                 msg, metadata = data
                 node = metadata.get("langgraph_node")
                 tags = metadata.get("tags", [])
-                if node == "wrapup" and "draft_stream" in tags:
+                if node in ["wrapup", "asnwer_draft"] and "draft_stream" in tags:
                     text = _message_text(msg)
                     if text:
                         print(text, end="", flush=True)
@@ -311,9 +376,8 @@ def main():
         if interrupted is None:
             break
 
-        answer = input("要實作需求大綱嗎? (y/n): ").strip().lower()
-        approved = answer in ["y", "yes"]
-        stream_input = Command(resume={"approved": approved})
+        response = input("答覆: ")
+        stream_input = Command(resume={"response": response})
 
 if __name__ == "__main__":
     main()
