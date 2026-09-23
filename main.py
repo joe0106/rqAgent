@@ -98,6 +98,7 @@ llm = ChatGoogleGenerativeAI(
     model="gemini-3.1-flash-lite",
     temperature=0.7,
     max_output_tokens=5000,
+    model_kwargs={"stream_usage": True}
 ).bind_tools(tools=tools)
 
 def _message_text(message):
@@ -169,7 +170,7 @@ def sum_and_score_f_req(state: AgentState) -> AgentState:
     # invoke model to get f_req_completeness score and advices about the functional requirements
     chain = _build_chain(sum_and_score_fr_prompt) | JsonOutputParser()
     
-    print("\n--- invoking LLM for summary, completeness score and requirement refine... ---")
+    print("--- invoking LLM for summary, completeness score and requirement refine... ---")
     response = chain.invoke({
         "functional_requirements": _format_context(req)
     })
@@ -197,7 +198,7 @@ def sum_and_score_f_req(state: AgentState) -> AgentState:
 
 def f_req_completed(state: AgentState):
     """檢查功能性需求的分數是否通過門檻、是否還有llm建議、llm是否還能追加問題"""
-    print("\n--- scoring requirement completeness... ---")
+    print("--- scoring requirement completeness... ---")
     llm_adv = state["llm_advice_list"]
     llm_adv_round_left = state["llm_advice_round_limit"]
     score = state["req_complete_score"]
@@ -219,16 +220,16 @@ def f_req_completed(state: AgentState):
 def wrapup_generate_schema(state: AgentState) -> AgentState:
     remastered_requirements = "\n".join(state["llm_refined_schema"]) + "\n"
     # invoke llm get schema
-    print("\n--- generating requirement draft... ---")
-    chain = _build_chain(generate_schema_prompt).with_config(tags = ["draft_stream"])
+    print("--- generating requirement draft... ---")
+    chain = _build_chain(generate_schema_prompt).with_config(tags = ["draft_stream", "usage"])
     llm_gen_schema = chain.invoke({
         "requirements": remastered_requirements
     })
     state["llm_gen_schema"] = llm_gen_schema.text
 
     # invoke llm create outline of schema
-    print("\n--- generating schema outline... ---")
-    chain = _build_chain(generate_schema_prompt_outline).with_config(tags = ["draft_stream"])
+    print("--- generating schema outline... ---")
+    chain = _build_chain(generate_schema_prompt_outline).with_config(tags = ["draft_stream", "usage"])
     short_schema = chain.invoke({
         "schema": llm_gen_schema.text
     })
@@ -241,14 +242,14 @@ def review_schema_hitl(state: AgentState) -> AgentState:
     short_schema = state["llm_gen_short_schema"]
     should_replay_draft = state["should_replay_draft"]
     if should_replay_draft:
-        print(f"\n--- replay requirement draft... ---\n{schema}")
-        print(f"\n--- replay schema outline... ---\n{short_schema}")
+        print(f"--- replay requirement draft... ---\n{schema}")
+        print(f"--- replay schema outline... ---\n{short_schema}")
     state["should_replay_draft"] = True
     # HITL
     review = interrupt({
         "kind": "schema_review",
         # "question": "--- 回答「y/yes」來詳細撰寫需求項目；回答「n/no」更詳細述敘你的需求 ---",
-        "question": "\n--- 回應「存檔」/「s」/「save」來存檔，或是執行其他動作 ---",
+        "question": "--- 回應「存檔」/「s」/「save」來存檔，或是執行其他動作 ---",
         "outline": short_schema,
         "draft": schema 
     })
@@ -257,7 +258,7 @@ def review_schema_hitl(state: AgentState) -> AgentState:
     return state
         
 def classify_review_action(state: AgentState) -> AgentState:
-    chain = _build_chain(analyze_user_desired_next_step)
+    chain = _build_chain(analyze_user_desired_next_step).with_config(tags = ["usage"])
     user_desire = chain.invoke({
         "user_response": state["review_response"]
     })
@@ -267,7 +268,6 @@ def classify_review_action(state: AgentState) -> AgentState:
 
 def route_review_action(state: AgentState):
     review_action = state["review_action"]
-    review_response = state["review_response"]
     # if action is save, " and review_response[-1]" -> tool call must be true
     if review_action == "save":
         return "save"
@@ -280,7 +280,7 @@ def route_review_action(state: AgentState):
 
 def improve_schema_description(state: AgentState) -> Command[Literal["fr"]]:
     """reset score and extend req_min_attempt to enable requirement input"""
-    print("\n--- 準備回到需求優化階段... ---")
+    print("--- 準備回到需求優化階段... ---")
     return Command(
         goto="fr",
         update={
@@ -291,19 +291,19 @@ def improve_schema_description(state: AgentState) -> Command[Literal["fr"]]:
 
 def reset_state(state: AgentState) -> AgentState:
     """重置state，需求的敘述重新開始進行"""
-    print("\n--- 正在重置需求記憶，準備重新敘述需求... ---")
+    print("--- 正在重置需求記憶，準備重新敘述需求... ---")
     state = get_new_state()
     return state
 
 def answer_draft_q(state: AgentState) -> AgentState:
     """使用者檢視LLM的草稿後提出的問題答覆"""
-    print("\n--- 正在呼叫LLM解答你的問題... ---")
-    chain = _build_chain(answer_draft_question)
+    print("--- 正在呼叫LLM解答你的問題... ---")
+    chain = _build_chain(answer_draft_question).with_config(tags = ["usage"])
     llm_response = chain.invoke({
         "user_question": state["review_response"],
         "schema": _format_context(state["llm_gen_schema"])
     })
-    print(f"\n{llm_response.text}")
+    print(llm_response.text)
     return state
 
 def main():
@@ -366,17 +366,34 @@ def main():
     stream_input = state
     while True:
         interrupted = None
-
+        input_token, output_token = 0, 0
         for chunk in app.stream(stream_input, config, stream_mode=["values", "messages"], version="v2"):
             if chunk["type"] == "messages":
                 data = chunk["data"]
                 msg, metadata = data
                 node = metadata.get("langgraph_node")
                 tags = metadata.get("tags", [])
-                if node in ["wrapup", "asnwer"] and "draft_stream" in tags:
+                if node in ["wrapup", "answer"] and "draft_stream" in tags:
                     text = _message_text(msg)
                     if text:
                         print(text, end="", flush=True)
+                    if msg.response_metadata.get("finish_reason"):
+                        # stream結束後的換行
+                        print()
+
+                if hasattr(msg, "usage_metadata") and msg.usage_metadata and "usage" in tags:
+                    # token用量統計
+                    input_token += msg.usage_metadata.get('input_tokens')
+                    output_token += msg.usage_metadata.get('output_tokens')
+                    if msg.response_metadata.get("finish_reason"):
+                        print_msg = (
+                            "--- 📊 Token 使用量統計 ---\n"
+                            f"輸入 Token: {input_token}\n"
+                            f"輸出 Token: {output_token}\n"
+                            f"總計 Token: {input_token + output_token}\n"
+                        )
+                        print(print_msg)
+                        input_token, output_token = 0, 0
 
             if chunk["type"] == "values" and chunk.get("interrupts"):
                 interrupted = chunk["interrupts"][0].value
