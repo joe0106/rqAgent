@@ -54,6 +54,9 @@ class AgentState(TypedDict):
     # user desired action
     review_action: Literal["save", "improve", "reset_state", "ask"]
 
+    # review stage
+    should_replay_draft: bool
+
 def get_new_state():
     return {
         "req_desc": [],
@@ -66,6 +69,7 @@ def get_new_state():
         "llm_q_total_answered": 0,
         "llm_advice_round_limit": 3,
         "llm_refined_schema": [],
+        "should_replay_draft": False
     }
 
 @tool
@@ -233,13 +237,20 @@ def wrapup_generate_schema(state: AgentState) -> AgentState:
     return state
 
 def review_schema_hitl(state: AgentState) -> AgentState:
+    schema = state["llm_gen_schema"]
     short_schema = state["llm_gen_short_schema"]
+    should_replay_draft = state["should_replay_draft"]
+    if should_replay_draft:
+        print(f"\n--- replay requirement draft... ---\n{schema}")
+        print(f"\n--- replay schema outline... ---\n{short_schema}")
+    state["should_replay_draft"] = True
     # HITL
     review = interrupt({
         "kind": "schema_review",
         # "question": "--- 回答「y/yes」來詳細撰寫需求項目；回答「n/no」更詳細述敘你的需求 ---",
         "question": "\n--- 回應「存檔」/「s」/「save」來存檔，或是執行其他動作 ---",
-        "details": f"需求大綱：\n{short_schema}"
+        "outline": short_schema,
+        "draft": schema 
     })
     state["review_response"] = review.get("response")
 
@@ -290,7 +301,7 @@ def answer_draft_q(state: AgentState) -> AgentState:
     chain = _build_chain(answer_draft_question)
     llm_response = chain.invoke({
         "user_question": state["review_response"],
-        "schema": _format_context(state["llm_refined_schema"])
+        "schema": _format_context(state["llm_gen_schema"])
     })
     print(f"\n{llm_response.text}")
     return state
@@ -362,7 +373,7 @@ def main():
                 msg, metadata = data
                 node = metadata.get("langgraph_node")
                 tags = metadata.get("tags", [])
-                if node in ["wrapup", "asnwer_draft"] and "draft_stream" in tags:
+                if node in ["wrapup", "asnwer"] and "draft_stream" in tags:
                     text = _message_text(msg)
                     if text:
                         print(text, end="", flush=True)
@@ -370,9 +381,8 @@ def main():
             if chunk["type"] == "values" and chunk.get("interrupts"):
                 interrupted = chunk["interrupts"][0].value
                 if interrupted.get("kind") == "schema_review":
-                    print()
-                if interrupted.get("question"):
-                    print(interrupted["question"])
+                    if interrupted.get("question"):
+                        print(interrupted["question"])
         if interrupted is None:
             break
 
