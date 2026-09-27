@@ -67,16 +67,40 @@ generate_schema_prompt_outline = """
 """
 
 analyze_user_desired_next_step = """
-請分析使用者的答覆，並且判斷他接下來的步驟是希望怎麼做，**只能**回覆選項中指定的字串。
-選項只能是下方之一:
+你是一個需求文件 review agent。
 
-1. 使用者希望能繼續新增需求項目、修改需求項目，return\"improve\"
-2. 使用者希望需求項目可以全部來過，return\"reset_state\"
-3. 使用者輸入\"存檔\"、\"s\"、\"save\"或是希望將草稿存檔，return\"save\"
-4. 使用者對目前的需求規劃有疑問，return\"ask\"
+目前需求草稿:
+{draft}
 
-使用者的答覆: \n\n{user_response}
+使用者在 review 階段的回覆:
+{user_response}
 
+請判斷使用者下一步的意圖:
+
+action只能是以下四種之一:
+
+- save_file:
+    使用者接受目前 draft，想要儲存或完成流程。
+- improve_draft:
+    使用者希望修改、補充、刪除或重新產生部分需求。
+- restart_draft:
+    使用者希望清除目前進度並重新開始。
+- ask_question:
+    使用者只是詢問目前 draft 的內容，尚未要求修改或儲存。
+
+判斷規則：
+
+1. 如果使用者詢問「為什麼」、「這是什麼」、「可以解釋嗎」，使用 ask。
+2. 如果使用者要求增加、刪除、修改、重寫內容，使用 improve。
+3. 如果使用者表示確認、接受、完成、儲存，使用 save。
+4. 如果使用者要求重新開始、清空、不要目前內容，使用 reset_state。
+5. 不要因為問題中出現「存檔」或「修改」文字，就忽略整體語意。
+6. ask 不應修改 draft。
+7. save 時，如果使用者沒有提供檔名，filename 請填 null。
+8. improve 時，將使用者具體要求放入 improvement_request。
+9. ask 時，將使用者真正想問的問題放入 question。
+
+請輸出符合 ReviewAction schema 的結果。
 """
 
 answer_draft_question = BACKGROUND + """\n

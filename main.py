@@ -19,6 +19,7 @@ from prompt import (
     analyze_user_desired_next_step,
     answer_draft_question
 )
+from models.ReviewAction import ReviewAction
 
 load_dotenv()
 
@@ -47,19 +48,21 @@ class AgentState(TypedDict):
     # LLM refined system schema
     llm_refined_schema: List[str]
     # LLM generated schema
-    llm_gen_schema: str
+    llm_gen_schema: str | None
     # LLM generated short schema
-    llm_gen_short_schema: str
+    llm_gen_short_schema: str | None
 
     # user response to draft
-    review_response: str
+    review_response: str | None
     # user desired action
-    review_action: Literal["save", "improve", "reset_state", "ask"]
+    review_action: Literal["save", "improve", "reset", "ask"] | None
+    # user decision
+    review_decision: ReviewAction | None
 
     # review stage
     should_replay_draft: bool
     # file name
-    save_filename: str
+    save_filename: str | None
 
 def get_new_state():
     return {
@@ -73,8 +76,13 @@ def get_new_state():
         "llm_q_total_answered": 0,
         "llm_advice_round_limit": 3,
         "llm_refined_schema": [],
+        "llm_gen_schema": None,
+        "llm_gen_short_schema": None,
+        "review_response": None,
+        "review_action": None,
+        "review_decision": None,
         "should_replay_draft": False,
-        "save_filename": "requirements.md"
+        "save_filename": "requirements.md",
     }
 
 @tool
@@ -120,9 +128,14 @@ def _format_context(context: List[str]):
     ])
     return format_context
 
-def _build_chain(prompt: str, streaming: bool = False):
+def _build_chain(prompt: str):
     prompt = PromptTemplate.from_template(prompt)
     return prompt | llm
+
+def _build_structured_output_chain(prompt: str):
+    prompt = PromptTemplate.from_template(prompt)
+    structured_llm = llm.with_structured_output(ReviewAction)
+    return prompt | structured_llm
 
 def count_f_req_attempts(state: AgentState) -> AgentState:
     """功能性需求的敘述次數計算"""
@@ -244,7 +257,6 @@ def review_schema_hitl(state: AgentState) -> AgentState:
     # HITL
     review = interrupt({
         "kind": "schema_review",
-        # "question": "--- 回答「y/yes」來詳細撰寫需求項目；回答「n/no」更詳細述敘你的需求 ---",
         "question": "--- 回應「存檔」/「s」/「save」來存檔，或是執行其他動作 ---",
         "outline": short_schema,
         "draft": schema 
@@ -254,32 +266,33 @@ def review_schema_hitl(state: AgentState) -> AgentState:
     return state
         
 def classify_review_action(state: AgentState) -> AgentState:
-    chain = _build_chain(analyze_user_desired_next_step).with_config(tags = ["usage"])
-    user_desire = chain.invoke({
+    chain = _build_structured_output_chain(analyze_user_desired_next_step).with_config(tags = ["usage"])
+    user_decision: ReviewAction = chain.invoke({
+        "draft": state["llm_gen_schema"],
         "user_response": state["review_response"]
     })
-
-    state["review_action"] = user_desire.text
+    state["review_decision"] = user_decision.model_dump()
+    state["review_action"] = user_decision.action
     return state
 
 def route_review_action(state: AgentState):
     review_action = state["review_action"]
     # if action is save, " and review_response[-1]" -> tool call must be true
-    if review_action == "save":
-        return "save"
-    elif review_action == "improve":
-        return "impove"
-    elif review_action == "reset_state":
-        return "reset_state"
-    else:
-        return "ask"
-
+    return {
+        "save_file": "save",
+        "improve_draft": "improve",
+        "restart_draft": "reset",
+        "ask_question": "ask"
+    }[review_action]
+    
 def prepare_save_tool_call(state: AgentState):
     """
     AIMessage呼叫tool。不直接回傳message, 回傳state部分更新
     """
+    review_decision = state["review_decision"]
     content = state["llm_gen_schema"].strip()
-    filename = state["save_filename"]
+    # use filename responded explicitly by llm or use default
+    filename = review_decision.get("filename") or state["save_filename"]
     tool_call = {
         "name": "save", # 工具名稱，對應給ToolNode
         "args": { # 必須符合參數名稱
@@ -318,12 +331,16 @@ def reset_state(state: AgentState) -> AgentState:
 def answer_draft_q(state: AgentState) -> AgentState:
     """使用者檢視LLM的草稿後提出的問題答覆"""
     print("--- 正在呼叫LLM解答你的問題... ---")
+
+    review_decision = state["review_decision"]
     chain = _build_chain(answer_draft_question).with_config(tags = ["usage"])
     llm_response = chain.invoke({
-        "user_question": state["review_response"],
+        "user_question": review_decision.get("question"),
         "schema": _format_context(state["llm_gen_schema"])
     })
     print(llm_response.text)
+    state["review_action"] = None,
+    state["review_decision"] = None
     return state
 
 def main():
@@ -369,7 +386,7 @@ def main():
         {
             "save": "prepare_save",
             "improve": "improve",
-            "reset_state": "reset",
+            "reset": "reset",
             "ask": "answer"
         }
     )
