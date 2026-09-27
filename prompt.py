@@ -55,7 +55,7 @@ generate_schema_prompt = BACKGROUND + f"\n\n{schema_prompt}" + """\n\n
 未來可能的變動:
 ...
 
-提醒: 你的回覆的格式\"必須只能\"是純文字格式
+提醒: 你的回覆的格式\"必須只能\"是純文字格式，請直接輸出答案，不要包含任何前言、後記、引言或總結性字詞。
 """
 
 generate_schema_prompt_outline = """
@@ -72,7 +72,7 @@ analyze_user_desired_next_step = """
 
 1. 使用者希望能繼續新增需求項目、修改需求項目，return\"improve\"
 2. 使用者希望需求項目可以全部來過，return\"reset_state\"
-3. 使用者希望將草稿存檔，return\"save\"
+3. 使用者輸入\"存檔\"、\"s\"、\"save\"或是希望將草稿存檔，return\"save\"
 4. 使用者對目前的需求規劃有疑問，return\"ask\"
 
 使用者的答覆: \n\n{user_response}

@@ -1,4 +1,7 @@
 from typing import TypedDict, List, Literal, Annotated
+from pathlib import Path
+from uuid import uuid4
+from dotenv import load_dotenv
 from langgraph.graph import StateGraph, START, END
 from langgraph.prebuilt import ToolNode
 from langgraph.types import interrupt, Command
@@ -16,7 +19,6 @@ from prompt import (
     analyze_user_desired_next_step,
     answer_draft_question
 )
-from dotenv import load_dotenv
 
 load_dotenv()
 
@@ -56,6 +58,8 @@ class AgentState(TypedDict):
 
     # review stage
     should_replay_draft: bool
+    # file name
+    save_filename: str
 
 def get_new_state():
     return {
@@ -69,27 +73,19 @@ def get_new_state():
         "llm_q_total_answered": 0,
         "llm_advice_round_limit": 3,
         "llm_refined_schema": [],
-        "should_replay_draft": False
+        "should_replay_draft": False,
+        "save_filename": "requirements.md"
     }
 
 @tool
 def save(md_content: str, filename: str) -> str:
-    """將目前的需求草稿存至一個markdownfile中並且結束流程
+    """將需求草稿儲存成 Markdown 檔案。"""
+    path = Path(filename)
+    if path.suffix.lower() != ".md":
+        path = path.with_suffix(".md")
+    path.write_text(md_content, encoding="utf-8")
 
-    Args:
-        md_content: 檔案內容
-        filename: 儲存檔名
-    """
-    if not filename.endswith('.md'):
-        filename = f"{filename}.md"
-
-    try:
-        with open(filename, 'w') as file:
-            file.write(md_content)
-        print(f"--- 需求內容email草稿已經存檔至: {filename} ---")
-        return f"需求內容email草稿已成功存檔至 '{filename}' 中"
-    except Exception as e:
-        return f"檔案存檔失敗: {str(e)}"
+    print(f"需求內容email草稿已成功存檔至: '{path}'")
     
 tools = [save]
 
@@ -278,6 +274,30 @@ def route_review_action(state: AgentState):
     else:
         return "ask"
 
+def prepare_save_tool_call(state: AgentState):
+    """
+    AIMessage呼叫tool。不直接回傳message, 回傳state部分更新
+    """
+    content = state["llm_gen_schema"].strip()
+    filename = state["save_filename"]
+    tool_call = {
+        "name": "save", # 工具名稱，對應給ToolNode
+        "args": { # 必須符合參數名稱
+            "md_content": content,
+            "filename": filename,
+        },
+        "id": str(uuid4()), # tool call唯一識別碼
+        "type": "tool_call",
+    }
+    return {
+        "messages": [
+            AIMessage(
+                content="", # tool_call時content為空
+                tool_calls=[tool_call]
+            )
+        ]
+    }
+
 def improve_schema_description(state: AgentState) -> Command[Literal["fr"]]:
     """reset score and extend req_min_attempt to enable requirement input"""
     print("--- 準備回到需求優化階段... ---")
@@ -318,7 +338,9 @@ def main():
     graph.add_node("improve", improve_schema_description)
     graph.add_node("reset", reset_state)
     graph.add_node("answer", answer_draft_q)
+    graph.add_node("prepare_save", prepare_save_tool_call)
 
+    # tool node會查看最新的 AIMessage
     tool_node = ToolNode(tools=tools)
     graph.add_node("tools", tool_node)
 
@@ -345,12 +367,13 @@ def main():
         "classify_review",
         route_review_action,
         {
-            "save": "tools",
+            "save": "prepare_save",
             "improve": "improve",
             "reset_state": "reset",
             "ask": "answer"
         }
     )
+    graph.add_edge("prepare_save", "tools")
     graph.add_edge("tools", END)
     graph.add_edge("improve", "fr")
     graph.add_edge("reset", "fr")
