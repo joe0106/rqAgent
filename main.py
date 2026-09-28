@@ -66,6 +66,7 @@ class AgentState(TypedDict):
 
 def get_new_state():
     return {
+        "messages": [],
         "req_desc": [],
         "req_complete_score": 0,
         "req_score_threshold": 8,
@@ -343,6 +344,13 @@ def answer_draft_q(state: AgentState) -> AgentState:
     state["review_decision"] = None
     return state
 
+def create_config():
+    return {
+        "configurable": {
+            "thread_id": str(uuid4)
+        }
+    }
+
 def main():
     print("Hello from rqagent!")
     print("--- starting rqagent ---")
@@ -398,7 +406,7 @@ def main():
 
     checkpointer = InMemorySaver()
     app = graph.compile(checkpointer=checkpointer)
-    config = {"configurable": {"thread_id": "1"}}
+    config = create_config()
 
     state = get_new_state()
 
