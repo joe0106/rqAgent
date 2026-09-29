@@ -56,6 +56,8 @@ class AgentState(TypedDict):
     review_response: str | None
     # user desired action
     review_action: Literal["save", "improve", "reset", "ask"] | None
+    # llm determine user action reason
+    review_action_reason: str
     # user decision
     review_decision: ReviewAction | None
 
@@ -81,6 +83,7 @@ def get_new_state():
         "llm_gen_short_schema": None,
         "review_response": None,
         "review_action": None,
+        "review_action_reason": None,
         "review_decision": None,
         "should_replay_draft": False,
         "save_filename": "requirements.md",
@@ -274,6 +277,7 @@ def classify_review_action(state: AgentState) -> AgentState:
     })
     state["review_decision"] = user_decision.model_dump()
     state["review_action"] = user_decision.action
+    state["review_action_reason"] = user_decision.reason
     return state
 
 def route_review_action(state: AgentState):
@@ -283,7 +287,8 @@ def route_review_action(state: AgentState):
         "save_file": "save",
         "improve_draft": "improve",
         "restart_draft": "reset",
-        "ask_question": "ask"
+        "ask_question": "ask",
+        "redirect": "redirect",
     }[review_action]
     
 def prepare_save_tool_call(state: AgentState):
@@ -312,6 +317,12 @@ def prepare_save_tool_call(state: AgentState):
         ]
     }
 
+def redirect_to_review(state: AgentState) -> Command[Literal["review"]]:
+    """redirect to review stage because cannot process user action"""
+    print("--- 無法判斷使用者意圖，即將回到review... ---")
+    print(f"LLM cannot determine user intention: {state["review_action_reason"]}")
+    return Command(goto="review")
+
 def improve_schema_description(state: AgentState) -> Command[Literal["fr"]]:
     """reset score and extend req_min_attempt to enable requirement input"""
     print("--- 準備回到需求優化階段... ---")
@@ -319,6 +330,7 @@ def improve_schema_description(state: AgentState) -> Command[Literal["fr"]]:
         goto="fr",
         update={
             "req_min_attempt": state["req_min_attempt"] + 3,
+            "llm_advice_round_limit": 3,
             "req_complete_score": 0,
         }
     )
@@ -347,9 +359,44 @@ def answer_draft_q(state: AgentState) -> AgentState:
 def create_config():
     return {
         "configurable": {
-            "thread_id": str(uuid4)
+            "thread_id": str(uuid4())
         }
     }
+
+def wait_for_resume(app, config) -> Command:
+    while True:
+        response = input("答覆: ")
+        # check /status for thread status
+        if response == "/status":
+            snapshot = app.get_state(config)
+            state = snapshot.values
+            print("\n--- thread status ---")
+            # thread info
+            print(f"thread_id: {config["configurable"]["thread_id"]}")
+            print(f"next_nodes: {snapshot.next}")
+            print(f"interrupts: {len(snapshot.interrupts)}")
+            # status info
+            print(f"requirement_count: {len(state.get('req_desc', []))}")
+            print(f"has_draft: {bool(state.get('llm_gen_schema'))}")
+            print(f"last review_action: {state.get('review_action')}")
+            print(f"last review_decision: {state.get('review_action')}")
+            print("--- end status ---\n")
+            continue
+
+        # check /history for checkpoint history
+        if response == "/history":
+            print("\n--- checkpoint history ---")
+            for checkpoint in app.get_state_history(config):
+                checkpoint_config = checkpoint.config.get("configurable")
+                if checkpoint_config.get("checkpoint_id"):
+                    print(f"checkpoint_id: {checkpoint_config.get("checkpoint_id")}")
+                print(f"next_nodes: {checkpoint.next}")
+                print(f"created_at: {checkpoint.created_at}")
+            print("--- end history ---\n")
+            continue
+
+        # user response to the interrupt question
+        return Command(resume={"response": response})
 
 def main():
     print("Hello from rqagent!")
@@ -364,6 +411,7 @@ def main():
     graph.add_node("reset", reset_state)
     graph.add_node("answer", answer_draft_q)
     graph.add_node("prepare_save", prepare_save_tool_call)
+    graph.add_node("redirect", redirect_to_review)
 
     # tool node會查看最新的 AIMessage
     tool_node = ToolNode(tools=tools)
@@ -395,7 +443,8 @@ def main():
             "save": "prepare_save",
             "improve": "improve",
             "reset": "reset",
-            "ask": "answer"
+            "ask": "answer",
+            "redirect": "redirect"
         }
     )
     graph.add_edge("prepare_save", "tools")
@@ -451,8 +500,7 @@ def main():
         if interrupted is None:
             break
 
-        response = input("答覆: ")
-        stream_input = Command(resume={"response": response})
+        stream_input = wait_for_resume(app, config)
 
 if __name__ == "__main__":
     main()

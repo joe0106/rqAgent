@@ -2,7 +2,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 class ReviewAction(BaseModel):
-    action: Literal["save_file", "improve_draft", "restart_draft", "ask_question"] = Field(
+    action: Literal["save_file", "improve_draft", "restart_draft", "ask_question", "redirect"] = Field(
         description="使用者在review階段要求的下一步動作"
     )
 

@@ -87,6 +87,8 @@ action只能是以下四種之一:
     使用者希望清除目前進度並重新開始。
 - ask_question:
     使用者只是詢問目前 draft 的內容，尚未要求修改或儲存。
+- redirect:
+    無法判斷使用者的意圖。
 
 判斷規則：
 
@@ -99,6 +101,7 @@ action只能是以下四種之一:
 7. save 時，如果使用者沒有提供檔名，filename 請填 null。
 8. improve 時，將使用者具體要求放入 improvement_request。
 9. ask 時，將使用者真正想問的問題放入 question。
+10. 如果無法判斷使用者的意圖時，使用redirect。
 
 請輸出符合 ReviewAction schema 的結果。
 """
