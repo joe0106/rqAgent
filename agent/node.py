@@ -17,7 +17,15 @@ from prompt import (
     answer_draft_question
 )
 
-base_llm = create_base_llm()
+base_llm = None
+
+
+def _get_base_llm():
+    """Create the LLM only when an LLM-backed node actually runs."""
+    global base_llm
+    if base_llm is None:
+        base_llm = create_base_llm()
+    return base_llm
 
 # utility
 def _format_context(context: List[str]):
@@ -69,7 +77,7 @@ def sum_and_score_f_req(state: AgentState) -> AgentState:
     threshold = state["req_score_threshold"]
     req = state["req_desc"]
     # invoke model to get f_req_completeness score and advices about the functional requirements
-    chain = build_chain(sum_and_score_fr_prompt, base_llm) | JsonOutputParser()
+    chain = build_chain(sum_and_score_fr_prompt, _get_base_llm()) | JsonOutputParser()
     
     print("--- invoking LLM for summary, completeness score and requirement refine... ---")
     response = chain.invoke({
@@ -122,7 +130,7 @@ def wrapup_generate_schema(state: AgentState) -> AgentState:
     remastered_requirements = "\n".join(state["llm_refined_schema"]) + "\n"
     # invoke llm get schema
     print("--- generating requirement draft... ---")
-    chain = build_chain(generate_schema_prompt, base_llm).with_config(tags = ["draft_stream", "usage"])
+    chain = build_chain(generate_schema_prompt, _get_base_llm()).with_config(tags = ["draft_stream", "usage"])
     llm_gen_schema = chain.invoke({
         "requirements": remastered_requirements
     })
@@ -130,7 +138,7 @@ def wrapup_generate_schema(state: AgentState) -> AgentState:
 
     # invoke llm create outline of schema
     print("--- generating schema outline... ---")
-    chain = build_chain(generate_schema_prompt_outline, base_llm).with_config(tags = ["draft_stream", "usage"])
+    chain = build_chain(generate_schema_prompt_outline, _get_base_llm()).with_config(tags = ["draft_stream", "usage"])
     short_schema = chain.invoke({
         "schema": llm_gen_schema.text
     })
@@ -159,7 +167,7 @@ def review_schema_hitl(state: AgentState) -> AgentState:
     return state
         
 def classify_review_action(state: AgentState) -> AgentState:
-    chain = build_structured_output_chain(analyze_user_desired_next_step, base_llm).with_config(tags = ["usage"])
+    chain = build_structured_output_chain(analyze_user_desired_next_step, _get_base_llm()).with_config(tags = ["usage"])
     user_decision: ReviewAction = chain.invoke({
         "draft": state["llm_gen_schema"],
         "user_response": state["review_response"]
@@ -185,7 +193,7 @@ def answer_draft_q(state: AgentState) -> AgentState:
     print("--- 正在呼叫LLM解答你的問題... ---")
 
     review_decision = state["review_decision"]
-    chain = build_chain(answer_draft_question, base_llm).with_config(tags = ["usage"])
+    chain = build_chain(answer_draft_question, _get_base_llm()).with_config(tags = ["usage"])
     llm_response = chain.invoke({
         "user_question": review_decision.get("question"),
         "schema": state["llm_gen_schema"]

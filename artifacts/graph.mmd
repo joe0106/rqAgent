@@ -1,0 +1,40 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	fr(fr)
+	scoreFr(scoreFr)
+	wrapup(wrapup)
+	review(review)
+	classify_review(classify_review)
+	improve(improve)
+	reset(reset)
+	answer(answer)
+	prepare_save(prepare_save)
+	redirect(redirect)
+	tools(tools)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> fr;
+	answer --> review;
+	classify_review -. &nbsp;ask&nbsp; .-> answer;
+	classify_review -.-> improve;
+	classify_review -. &nbsp;save&nbsp; .-> prepare_save;
+	classify_review -.-> redirect;
+	classify_review -.-> reset;
+	fr -. &nbsp;sampleThresholdReached&nbsp; .-> scoreFr;
+	improve -.-> fr;
+	prepare_save --> tools;
+	redirect -.-> review;
+	reset --> fr;
+	review --> classify_review;
+	scoreFr -. &nbsp;resumeFuncReq&nbsp; .-> fr;
+	scoreFr -.-> wrapup;
+	wrapup --> review;
+	tools --> __end__;
+	fr -. &nbsp;sampleThresholdNotReached&nbsp; .-> fr;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
