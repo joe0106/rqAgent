@@ -241,11 +241,11 @@ def redirect_to_review(state: AgentState) -> Command[Literal["review"]]:
     print(f"LLM cannot determine user intention: {state["review_action_reason"]}")
     return Command(goto="review")
 
-def improve_schema_description(state: AgentState) -> Command[Literal["fr"]]:
+def improve_schema_description(state: AgentState) -> Command[Literal["func_require"]]:
     """reset score and extend req_min_attempt to enable requirement input"""
     print("--- 準備回到需求優化階段... ---")
     return Command(
-        goto="fr",
+        goto="func_require",
         update={
             "req_min_attempt": state["req_min_attempt"] + 3,
             "llm_advice_round_limit": 3,

@@ -22,7 +22,7 @@ from agent.node import (
 
 def build_graph():
     graph = StateGraph(AgentState)
-    graph.add_node("fr", count_f_req_attempts)
+    graph.add_node("func_require", count_f_req_attempts)
     graph.add_node("scoreFr", sum_and_score_f_req)
     graph.add_node("wrapup", wrapup_generate_schema)
     graph.add_node("review", review_schema_hitl)
@@ -37,13 +37,13 @@ def build_graph():
     tool_node = ToolNode(tools=tools)
     graph.add_node("tools", tool_node)
 
-    graph.add_edge(START, "fr")
+    graph.add_edge(START, "func_require")
     graph.add_conditional_edges(
-        "fr",
+        "func_require",
         check_f_req,
         {
             "sampleThresholdReached": "scoreFr",
-            "sampleThresholdNotReached": "fr"
+            "sampleThresholdNotReached": "func_require"
         }
     )
     graph.add_conditional_edges(
@@ -51,7 +51,7 @@ def build_graph():
         f_req_completed,
         {
             "wrapup": "wrapup",
-            "resumeFuncReq": "fr"
+            "resumeFuncReq": "func_require"
         }
     )
     graph.add_edge("wrapup", "review")
@@ -69,8 +69,8 @@ def build_graph():
     )
     graph.add_edge("prepare_save", "tools")
     graph.add_edge("tools", END)
-    graph.add_edge("improve", "fr")
-    graph.add_edge("reset", "fr")
+    graph.add_edge("improve", "func_require")
+    graph.add_edge("reset", "func_require")
     graph.add_edge("answer", "review")
 
     return graph

@@ -5,7 +5,7 @@ config:
 ---
 graph TD;
 	__start__([<p>__start__</p>]):::first
-	fr(fr)
+	func_require(func_require)
 	scoreFr(scoreFr)
 	wrapup(wrapup)
 	review(review)
@@ -17,24 +17,24 @@ graph TD;
 	redirect(redirect)
 	tools(tools)
 	__end__([<p>__end__</p>]):::last
-	__start__ --> fr;
+	__start__ --> func_require;
 	answer --> review;
 	classify_review -. &nbsp;ask&nbsp; .-> answer;
 	classify_review -.-> improve;
 	classify_review -. &nbsp;save&nbsp; .-> prepare_save;
 	classify_review -.-> redirect;
 	classify_review -.-> reset;
-	fr -. &nbsp;sampleThresholdReached&nbsp; .-> scoreFr;
-	improve -.-> fr;
+	func_require -. &nbsp;sampleThresholdReached&nbsp; .-> scoreFr;
+	improve -.-> func_require;
 	prepare_save --> tools;
 	redirect -.-> review;
-	reset --> fr;
+	reset --> func_require;
 	review --> classify_review;
-	scoreFr -. &nbsp;resumeFuncReq&nbsp; .-> fr;
+	scoreFr -. &nbsp;resumeFuncReq&nbsp; .-> func_require;
 	scoreFr -.-> wrapup;
 	wrapup --> review;
 	tools --> __end__;
-	fr -. &nbsp;sampleThresholdNotReached&nbsp; .-> fr;
+	func_require -. &nbsp;sampleThresholdNotReached&nbsp; .-> func_require;
 	classDef default fill:#f2f0ff,line-height:1.2
 	classDef first fill-opacity:0
 	classDef last fill:#bfb6fc
