@@ -195,7 +195,7 @@ def answer_draft_q(state: AgentState) -> AgentState:
     review_decision = state["review_decision"]
     chain = build_chain(answer_draft_question, _get_base_llm()).with_config(tags = ["usage"])
     llm_response = chain.invoke({
-        "user_question": review_decision.get("question"),
+        "user_question": review_decision.question,
         "schema": state["llm_gen_schema"]
     })
     print(llm_response.text)
@@ -215,7 +215,7 @@ def prepare_save_tool_call(state: AgentState):
         raise ValueError("目前沒有可儲存的需求草稿")
 
     # use filename responded explicitly by llm or use default
-    filename = review_decision.get("filename") or state["save_filename"]
+    filename = review_decision.filename or state["save_filename"]
     tool_call = {
         "name": "save", # 工具名稱，對應給ToolNode
         "args": { # 必須符合參數名稱
