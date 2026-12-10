@@ -102,6 +102,7 @@ uv run python main.py
 
 - 新增依賴先確認 `pyproject.toml` 是否真的需要，並以 `uv sync` 更新 lock 狀態；不要手動修改 `.venv`。
 - README 的執行方式、流程圖、目錄結構與實作必須保持一致。若行為或限制改變，文件同一個變更一起更新。
+- README 只記載專案本身與人類使用者的資訊：不要把 `.opencode/`、skills、agents 設定、工具指令或其他僅供 AI coding agent 參考的內容寫入 README（包含專案結構與圖表生成說明）；agent 專用資訊寫入本文件即可，且 `.opencode/` 依本文件既有規則不需登錄於 repo layout。
 - 避免與需求無關的大型重構、格式化整個檔案或改動 prompt 文案；小而可驗證的 diff 優先。
 
 ## 完成標準（Definition of Done）
@@ -113,7 +114,7 @@ uv run python main.py
 3. `uv run python -m compileall main.py prompt.py agent models` 成功。
 4. `git diff --check` 沒有 whitespace error。
 5. 若有可用 API key，已完成相應的互動式 smoke test；若無法執行，交付時要明確記錄原因與未驗證範圍。
-6. README 或本守則中受影響的指令、目錄、流程說明已更新（`.opencode/` 下的異動不需寫入本守則）。
+6. README 或本守則中受影響的指令、目錄、流程說明已更新（`.opencode/` 下的異動不需寫入本守則，agent 專用內容不需寫入 README）。
 7. 變更不包含機密資料，且 git diff 能清楚說明每個檔案為何被修改。
 
 交付時請簡短回報：修改內容、執行過的檢查、未能執行的檢查與原因，以及任何需要人工確認的行為（例如 LLM 回覆品質或 Mermaid renderer）。

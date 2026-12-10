@@ -68,11 +68,8 @@ uv run python main.py
 │   ├── tools.py            # 定義 Tools
 │   ├── models.py           # LLM 設定
 │   └── runner.py           # stream、HITL resume 與 CLI 主迴圈
-├── models/
-│   └── ReviewAction.py     # interrupt階段使用者回覆的結構化資料
-└── .opencode/
-    └── skills/
-        └── excalidraw-skill/  # project-level OpenCode skill（SKILL.md + references/）
+└── models/
+    └── ReviewAction.py     # interrupt階段使用者回覆的結構化資料
 ```
 
 ## Graph 流程
