@@ -1,7 +1,7 @@
 "use strict";
 
 const STATUS_TEXT = {
-  idle: "等待第一則訊息",
+  idle: "啟動中…",
   running: "LLM 處理中…",
   waiting_input: "等待你的回覆",
   waiting_review: "等待 Review 回覆",
@@ -158,7 +158,7 @@ function renderTranscript() {
     empty.className = "empty-state";
     empty.innerHTML =
       '<div class="big">&#128172;</div><h3>開始一新的需求整理</h3>' +
-      "<p>點左欄「新增 session」，在下方輸入框描述你想要的系統功能。送出第一則訊息後，流程會逐則向你追問（預設至少 5 則），完成度達標後自動產生需求草稿並進入 Review。</p>";
+      "<p>點左欄「新增 session」，rqAgent 會先打招呼並提出第一個問題；在下方輸入框回答你想要的系統功能，流程會逐則向你追問（預設至少 5 則），完成度達標後自動產生需求草稿並進入 Review。</p>";
     box.appendChild(empty);
     return;
   }
@@ -168,7 +168,7 @@ function renderTranscript() {
     empty.className = "empty-state";
     empty.innerHTML =
       '<div class="big">&#9997;&#65039;</div><h3>描述你的需求</h3>' +
-      "<p>在下方輸入框寫下第一個功能性需求並送出，這個 session 就會開始運作。你可以隨時切換到其他 session，進度不會互相干擾。</p>";
+      "<p>rqAgent 會先打招呼並提出第一個問題，請在下方輸入框回答第一個功能性需求。你可以隨時切換到其他 session，進度不會互相干擾。</p>";
     box.appendChild(empty);
     return;
   }

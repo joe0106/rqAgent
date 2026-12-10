@@ -95,7 +95,7 @@ START → func_require ⇄ scoreFr → wrapup → review → classify_review ─
 ### Chat UI 串接方式（`ui_server.py`，不改原碼）
 
 - 一個 web session 對應一個 `thread_id`（`configurable.thread_id`）；所有 session 共用同一顆 `compile_app()` 與其 `InMemorySaver`，靠 `thread_id` 隔離 checkpoint。Session 只存在於該 process 記憶體，重啟即遺失（與 console 版同屬 `InMemorySaver` 限制）；瀏覽器 `localStorage` 只保存待選 session id。
-- Worker thread 複刻 runner 的 stream 迴圈，把 `values` 摘要（進度/分數、has_draft 等）與 `messages`（draft delta、token usage、ToolMessage）轉成 transcript 事件，前端每秒輪詢 `GET /api/sessions/{id}`（不用 SSE，維持零額外依賴）。
+- Worker thread 複刻 runner 的 stream 迴圈，把 `values` 摘要（進度/分數、has_draft 等）與 `messages`（draft delta、token usage、ToolMessage）轉成 transcript 事件，前端每秒輪詢 `GET /api/sessions/{id}`（不用 SSE，維持零額外依賴）。Session 建立時即啟動 worker 並先送 `greeting` 事件，graph 的第一個 prompt 緊接在後；使用者訊息一律是對 prompt 的回覆，不必先傳第一則訊息才啟動流程。
 - `func_require` 的 `input()` 由執行期 adapter 路由：worker 先用 `ContextVar` 標記所屬 session，adapter 攔截 `builtins.input(prompt)` 並阻塞在該 session 的 inbox queue 等待網頁訊息。**不要改用 `threading.local`**：Pregel executor 在自有 thread pool 跑 node，`threading.local` 不會傳入 node thread（已驗證會落回真實 stdin 而 EOFError）；Pregel 以 `contextvars.copy_context()` 提交任務，故 `ContextVar` 可傳播。
 - Review interrupt 由 worker 在主迴圈等待同一 queue 並以 `Command(resume={"response": ...})` 續跑；`/status`、`/history` 在 review 等待時攔截、不送進 graph，與 console 版一致。已結束（done）或錯誤的 session 拒絕新訊息（409），避免佇列訊息遺失；刪除 session 時以 sentinel 喚醒被阻塞的 worker。
 - 已知代價（原碼不改的前提）：node 的 `print()` 仍輸出到 server 主控台、並行時交錯；畫面事件一律由 stream 事件推導。`ui_server.py` 只綁 `127.0.0.1`，無 auth，不可對外綁定。

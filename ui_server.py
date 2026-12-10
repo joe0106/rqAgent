@@ -15,6 +15,9 @@ loop of ``agent.runner`` with two runtime adapters:
   (a plain ``threading.local`` would not propagate there).
 - The review ``interrupt()`` waits on the same queue instead of console
   input, then resumes with ``Command(resume={"response": ...})``.
+- A session starts its graph worker at creation time and the agent speaks
+  first: a greeting event is emitted, then the graph's first prompt,
+  before any user reply is accepted.
 
 Sessions live in memory (same lifetime as the ``InMemorySaver``
 checkpointer): restarting this server discards them.
@@ -51,6 +54,11 @@ _current_session: ContextVar = ContextVar("rqagent_ui_session", default=None)
 _real_input = builtins.input
 _STOP = object()
 
+GREETING_TEXT = (
+    "你好，我是 rqAgent，需求整理助手。"
+    "請先敘述你想做的功能性需求，我會逐步追問、整理成草稿，最後請你確認要不要存檔。"
+)
+
 
 class _SessionClosed(Exception):
     """Raised in a worker thread when its session was deleted mid-run."""
@@ -70,6 +78,16 @@ def _message_text(message):
                 parts.append(item.get("text", ""))
         return "".join(parts)
     return str(content)
+
+
+def _chat_prompt_text(prompt):
+    """泡泡文字：去掉 console input 的「輸入:/答覆:」標籤（僅 chat 呈現，不改 node 傳入的 prompt）。"""
+    text = prompt.strip()
+    for label in ("輸入:", "答覆:"):
+        suffix = f": \n{label}"
+        if text.endswith(suffix):
+            return text[: -len(suffix)].strip()
+    return text
 
 
 def _patched_input(prompt=""):
@@ -135,7 +153,7 @@ class WebSession:
     def ask(self, prompt):
         self.status = "waiting_input"
         self.pending_prompt = prompt
-        self.add_event("prompt", text=prompt.strip())
+        self.add_event("prompt", text=_chat_prompt_text(prompt))
         reply = self.inbox.get()
         self.pending_prompt = None
         if reply is _STOP or self.deleted:
@@ -301,6 +319,18 @@ class WebSession:
             _current_session.reset(token)
 
     # -- API-facing operations ----------------------------------------------
+    def _start(self):
+        """Start the graph worker immediately so the agent speaks first."""
+        if self.started:
+            return
+        self.started = True
+        self.status = "running"
+        self.add_event("greeting", text=GREETING_TEXT)
+        thread = threading.Thread(
+            target=self._run, daemon=True, name=f"rq-{self.id[:8]}"
+        )
+        thread.start()
+
     def send(self, text):
         if self.deleted:
             raise LookupError("session not found")
@@ -310,13 +340,7 @@ class WebSession:
         if not self.title_custom and self.title == "未命名需求":
             self.title = text.strip().splitlines()[0][:24] or self.title
         self.inbox.put(text)
-        if not self.started:
-            self.started = True
-            self.status = "running"
-            thread = threading.Thread(
-                target=self._run, daemon=True, name=f"rq-{self.id[:8]}"
-            )
-            thread.start()
+        self._start()
 
     def rename(self, title):
         title = title.strip()
@@ -359,6 +383,7 @@ class SessionManager:
             session.rename(title)
         with self._lock:
             self._sessions[session.id] = session
+        session._start()
         return session
 
     def get(self, session_id):

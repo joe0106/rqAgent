@@ -36,6 +36,28 @@ def _format_context(context: List[str]):
     ])
     return format_context
 
+def _append_prompt_message(
+    state: AgentState,
+    content: str,
+    prompt_kind: Literal["llm_question", "functional_requirement"],
+    prompt_title: str,
+    attempt: int,
+    min_attempt: int,
+    llm_advice_round_limit: int | None = None,
+):
+    """把 AI 提問存成 AIMessage，讓 chat UI 以訊息泡泡呈現；console 仍用 input() 提示。"""
+    additional_kwargs = {
+        "prompt_kind": prompt_kind,
+        "prompt_title": prompt_title,
+        "attempt": attempt,
+        "min_attempt": min_attempt,
+    }
+    if llm_advice_round_limit is not None:
+        additional_kwargs["llm_advice_round_limit"] = llm_advice_round_limit
+    messages = state.get("messages") or []
+    messages.append(AIMessage(content=content, additional_kwargs=additional_kwargs))
+    state["messages"] = messages
+
 # Requirement collection
 def count_f_req_attempts(state: AgentState) -> AgentState:
     """功能性需求的敘述次數計算"""
@@ -46,6 +68,15 @@ def count_f_req_attempts(state: AgentState) -> AgentState:
 
     if llm_advice:
         adv = llm_advice[0]
+        _append_prompt_message(
+            state,
+            content=adv,
+            prompt_kind="llm_question",
+            prompt_title="請回覆LLM對需求的疑問",
+            attempt=att_f_req + 1,
+            min_attempt=min_f_req,
+            llm_advice_round_limit=llm_round_limit,
+        )
         f_req_input = input(f"請回覆LLM對需求的疑問(LLM剩餘回合:{llm_round_limit}) - {att_f_req + 1}/{min_f_req} - {adv}: \n答覆: ")
         state["llm_q_total_answered"] += 1
         state["req_total_attempts"] += 1
@@ -53,6 +84,14 @@ def count_f_req_attempts(state: AgentState) -> AgentState:
         state["llm_advice_list"] = llm_advice[1:]
     else:
         if att_f_req < min_f_req:
+            _append_prompt_message(
+                state,
+                content="請敘述功能性需求",
+                prompt_kind="functional_requirement",
+                prompt_title="請敘述功能性需求",
+                attempt=att_f_req + 1,
+                min_attempt=min_f_req,
+            )
             f_req_input = input(f"請敘述功能性需求 - {att_f_req + 1}/{min_f_req}: \n輸入: ")
             state["req_desc"].append(f_req_input)
             state["req_total_attempts"] += 1
