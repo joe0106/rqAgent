@@ -5,7 +5,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from agent.runner import run_graph
 from agent.graph import build_graph
-from agent.excalidraw import build_excalidraw_scene
+from excalidraw import build_excalidraw_scene
 
 
 GRAPH_OUTPUT_DIR = Path("artifacts")

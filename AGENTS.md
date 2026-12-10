@@ -24,12 +24,14 @@
 ├── README.md               # 使用者教學、畫面展示、專案亮點與使用限制（分工規則見依賴與文件）
 ├── agent/
 │   ├── graph.py            # StateGraph、node、edge 與 checkpointer 組裝
-│   ├── excalidraw.py       # LangGraph -> Excalidraw scene 建構（純函式，無 I/O）
 │   ├── node.py             # 需求蒐集、評分、草稿、review 與 routing node
 │   ├── state.py            # AgentState 與初始 state
 │   ├── tools.py            # LangChain tools；目前包含 Markdown 儲存
 │   ├── models.py           # Gemini LLM 與 chain 建立器
 │   └── runner.py           # stream 事件、HITL resume 與 CLI 迴圈
+├── excalidraw/
+│   ├── __init__.py         # 公開 build_excalidraw_scene
+│   └── scene.py            # LangGraph -> Excalidraw scene 建構（純函式，無 I/O）
 ├── models/
 │   └── ReviewAction.py     # review action 的 Pydantic 結構化輸出
 ├── artifacts/
@@ -88,7 +90,7 @@ START → func_require ⇄ scoreFr → wrapup → review → classify_review ─
 `main.py:draw_graph()` 每次啟動會寫出四個檔案：`artifacts/graph.mmd`、`artifacts/graph.png`、`artifacts/graph.excalidraw`、`artifacts/graph-excalidraw.png`（虛線為條件邊、實線為直接邊）。
 
 - Mermaid：`.mmd` 恆常寫出；PNG 使用 LangGraph 底層 renderer，環境無法連線時只保留 `.mmd`，可接受。
-- Excalidraw：`agent/excalidraw.py` 純 Python 建構 scene 並恆常寫出 `.excalidraw`；PNG 需 Node.js／`npx -y mcp-excalidraw-server render ...`（首次執行會下載），失敗時保留 `.excalidraw` 手動轉檔即可。
+- Excalidraw：`excalidraw/scene.py` 純 Python 建構 scene 並恆常寫出 `.excalidraw`；PNG 需 Node.js／`npx -y mcp-excalidraw-server render ...`（首次執行會下載），失敗時保留 `.excalidraw` 手動轉檔即可。
 
 ### Chat UI 串接方式（`ui_server.py`，不改原碼）
 
@@ -127,7 +129,7 @@ uv sync
 ### 每次變更必做的快速檢查
 
 ```bash
-uv run python -m compileall main.py prompt.py agent models
+uv run python -m compileall main.py prompt.py agent models excalidraw
 git diff --check
 ```
 
@@ -187,7 +189,7 @@ uv run python main.py
 
 1. 需求已落在正確的模組，且沒有把不相關的重構或產物混入 diff。
 2. 若涉及 state、route、prompt、schema、tool 或 graph，所有相關契約與引用都已同步更新。
-3. `uv run python -m compileall main.py prompt.py agent models` 成功。
+3. `uv run python -m compileall main.py prompt.py agent models excalidraw` 成功。
 4. `git diff --check` 沒有 whitespace error。
 5. 若有可用 API key，已完成相應的互動式 smoke test；若無法執行，交付時要明確記錄原因與未驗證範圍。
 6. README 或本守則中受影響的內容已更新：README 同步範圍以使用者教學、畫面展示、限制與「專案亮點」展示內容為限（結構、Graph、HITL、可調整項目有變更時同步亮點章節，但不寫維護契約細節）；開發指令與契約細節的變更只寫本守則（`.opencode/` 下的異動不需寫入本守則）。

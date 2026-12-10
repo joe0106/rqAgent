@@ -20,12 +20,13 @@ rqAgent 是一個互動式需求整理助手：你用簡短的對答向 LLM 描�
 ├── prompt.py               # 各個 LLM node 使用的 prompt
 ├── agent/
 │   ├── graph.py            # StateGraph、node 與 edge 的組裝
-│   ├── excalidraw.py       # 由 graph 結構產生 Excalidraw 場景（純建構）
 │   ├── node.py             # 各階段的 node 實作
 │   ├── state.py            # AgentState 與初始 state
 │   ├── tools.py            # 定義 Tools
 │   ├── models.py           # LLM 設定
 │   └── runner.py           # stream、HITL resume 與 CLI 主迴圈
+├── excalidraw/
+│   └── scene.py            # 由 graph 結構產生 Excalidraw 場景（純建構）
 └── models/
     └── ReviewAction.py     # interrupt 階段使用者回覆的結構化資料
 ```
@@ -47,7 +48,7 @@ artifacts/graph.png
 artifacts/graph.mmd
 ```
 
-兩種圖表生成方式並存且互不影響：Mermaid PNG 使用 LangGraph 底層的 Mermaid renderer，如果環境無法連線到 renderer，仍會保留 `.mmd` 原始碼；Excalidraw 原始檔由 `agent/excalidraw.py` 純 Python 產生（恆常寫出），PNG 則需 Node.js／`npx` 呼叫 `mcp-excalidraw-server` 離線轉檔（首次執行會下載），無法使用時仍會保留 `.excalidraw`，可手動以 `npx -y mcp-excalidraw-server render artifacts/graph.excalidraw --out artifacts/graph-excalidraw.png` 轉檔。虛線為條件邊、實線為直接邊。
+兩種圖表生成方式並存且互不影響：Mermaid PNG 使用 LangGraph 底層的 Mermaid renderer，如果環境無法連線到 renderer，仍會保留 `.mmd` 原始碼；Excalidraw 原始檔由 `excalidraw/scene.py` 純 Python 產生（恆常寫出），PNG 則需 Node.js／`npx` 呼叫 `mcp-excalidraw-server` 離線轉檔（首次執行會下載），無法使用時仍會保留 `.excalidraw`，可手動以 `npx -y mcp-excalidraw-server render artifacts/graph.excalidraw --out artifacts/graph-excalidraw.png` 轉檔。虛線為條件邊、實線為直接邊。
 
 Agent 透過 graph 控制流程，而不是單純透過單一個大型 prompt 或無限迴圈完成，每個 node 負責一個工作階段，彼此以 edge 連結。目前的主要流程是：
 
