@@ -22,6 +22,7 @@
 ├── README.md               # 使用方式、流程說明與目前限制
 ├── agent/
 │   ├── graph.py            # StateGraph、node、edge 與 checkpointer 組裝
+│   ├── excalidraw.py       # LangGraph -> Excalidraw scene 建構（純函式，無 I/O）
 │   ├── node.py             # 需求蒐集、評分、草稿、review 與 routing node
 │   ├── state.py            # AgentState 與初始 state
 │   ├── tools.py            # LangChain tools；目前包含 Markdown 儲存
@@ -35,7 +36,7 @@
 └── example.md              # 範例需求文件
 ```
 
-新增程式碼時，請放在最接近其責任的模組；不要把 graph 組裝、LLM 呼叫、CLI input 或檔案寫入混在同一個新函式裡。若新增頂層模組或目錄，請同步更新 `README.md` 與本節。
+新增程式碼時，請放在最接近其責任的模組；不要把 graph 組裝、LLM 呼叫、CLI input 或檔案寫入混在同一個新函式裡。若新增頂層模組或目錄，請同步更新 `README.md` 與本節；但 `.opencode/` 下的異動（工具設定、skills、agents 等）不需寫入本文件，不必同步更新本節的 repo layout。
 
 ## 開發環境與測試指令
 
@@ -112,7 +113,7 @@ uv run python main.py
 3. `uv run python -m compileall main.py prompt.py agent models` 成功。
 4. `git diff --check` 沒有 whitespace error。
 5. 若有可用 API key，已完成相應的互動式 smoke test；若無法執行，交付時要明確記錄原因與未驗證範圍。
-6. README 或本守則中受影響的指令、目錄、流程說明已更新。
+6. README 或本守則中受影響的指令、目錄、流程說明已更新（`.opencode/` 下的異動不需寫入本守則）。
 7. 變更不包含機密資料，且 git diff 能清楚說明每個檔案為何被修改。
 
 交付時請簡短回報：修改內容、執行過的檢查、未能執行的檢查與原因，以及任何需要人工確認的行為（例如 LLM 回覆品質或 Mermaid renderer）。

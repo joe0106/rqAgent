@@ -16,20 +16,22 @@ rqAgent(Requirement Agent)是一個實驗性的專案，其目標是讓使用者
 
 ## Graph
 
-目前的 graph 如下：
+目前的 graph 如下（Excalidraw 圖）：
 
-![rqAgent LangGraph](artifacts/graph.png)
+![rqAgent LangGraph](artifacts/graph-excalidraw.png)
 
-也可以查看 [Mermaid 原始碼](artifacts/graph.mmd)。
+也可以查看 [Mermaid 原始碼](artifacts/graph.mmd)、[Mermaid 圖](artifacts/graph.png)，或在 excalidraw.com 開啟編輯 [Excalidraw 原始檔](artifacts/graph.excalidraw)。
 
-程式啟動時會由 `main.py` 自動重新產生這兩個檔案：
+程式啟動時會由 `main.py` 自動重新產生這四個檔案：
 
 ```text
+artifacts/graph-excalidraw.png
+artifacts/graph.excalidraw
 artifacts/graph.png
 artifacts/graph.mmd
 ```
 
-PNG 使用 LangGraph 底層的 Mermaid renderer；如果環境無法連線到 renderer，仍會保留 `.mmd` 原始碼。
+兩種圖表生成方式並存且互不影響：Mermaid PNG 使用 LangGraph 底層的 Mermaid renderer，如果環境無法連線到 renderer，仍會保留 `.mmd` 原始碼；Excalidraw 原始檔由 `agent/excalidraw.py` 純 Python 產生（恆常寫出），PNG 則需 Node.js／`npx` 呼叫 `mcp-excalidraw-server` 離線轉檔（首次執行會下載），無法使用時仍會保留 `.excalidraw`，可手動以 `npx -y mcp-excalidraw-server render artifacts/graph.excalidraw --out artifacts/graph-excalidraw.png` 轉檔。虛線為條件邊、實線為直接邊。
 
 ## 程式執行
 
@@ -60,13 +62,17 @@ uv run python main.py
 ├── prompt.py               # 各個 LLM node 使用的 prompt
 ├── agent/
 │   ├── graph.py            # StateGraph、node 與 edge 的組裝
+│   ├── excalidraw.py       # 由 graph 結構產生 Excalidraw 場景（純建構）
 │   ├── node.py             # 各階段的 node 實作
 │   ├── state.py            # AgentState 與初始 state
 │   ├── tools.py            # 定義 Tools
 │   ├── models.py           # LLM 設定
 │   └── runner.py           # stream、HITL resume 與 CLI 主迴圈
-└── models/
-    └── ReviewAction.py     # interrupt階段使用者回覆的結構化資料
+├── models/
+│   └── ReviewAction.py     # interrupt階段使用者回覆的結構化資料
+└── .opencode/
+    └── skills/
+        └── excalidraw-skill/  # project-level OpenCode skill（SKILL.md + references/）
 ```
 
 ## Graph 流程
