@@ -120,11 +120,11 @@ function bubbleFor(event) {
       q.textContent = event.text;
       bubble.appendChild(q);
     }
-  } else if (event.type === "draft") {
+  } else if (event.type === "draft" || event.type === "answer") {
     bubble.className = "bubble assistant";
     const label = document.createElement("span");
     label.className = "bubble-label";
-    label.textContent = "草稿串流中";
+    label.textContent = event.type === "draft" ? "草稿串流中" : "草稿問題解答";
     const pre = document.createElement("pre");
     pre.className = "draft-stream";
     pre.textContent = event.text;

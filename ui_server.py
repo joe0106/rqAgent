@@ -119,12 +119,12 @@ class WebSession:
         self.updated_at = self.created_at
         self._app = app
         self._last_score = None
-        self._draft_open = False
+        self._stream_open = False
 
     # -- transcript helpers -------------------------------------------------
     def add_event(self, type_, role="assistant", text="", **extra):
-        if type_ != "draft":
-            self._draft_open = False
+        if type_ not in ("draft", "answer"):
+            self._stream_open = False
         event = {
             "id": uuid4().hex,
             "type": type_,
@@ -138,16 +138,16 @@ class WebSession:
             self.updated_at = event["ts"]
         return event
 
-    def append_delta(self, text):
+    def append_delta(self, text, event_type="draft"):
         """Coalesce draft_stream tokens into a single transcript bubble."""
         with self.lock:
-            if self._draft_open and self.events and self.events[-1]["type"] == "draft":
+            if self._stream_open and self.events and self.events[-1]["type"] == event_type:
                 self.events[-1]["text"] += text
                 self.events[-1]["ts"] = time.time()
                 self.updated_at = self.events[-1]["ts"]
                 return
-            self._draft_open = True
-        self.add_event("draft", text=text)
+            self._stream_open = True
+        self.add_event(event_type, text=text)
 
     # -- input routing (called from the worker thread) ----------------------
     def ask(self, prompt):
@@ -240,7 +240,7 @@ class WebSession:
                         if node in ["wrapup", "answer"] and "draft_stream" in tags:
                             text = _message_text(msg)
                             if text:
-                                self.append_delta(text)
+                                self.append_delta(text, "draft" if node == "wrapup" else "answer")
                         if msg.__class__.__name__ == "ToolMessage":
                             text = _message_text(msg).strip()
                             if text:
@@ -250,7 +250,7 @@ class WebSession:
                             input_token += usage.get("input_tokens") or 0
                             output_token += usage.get("output_tokens") or 0
                             if msg.response_metadata.get("finish_reason"):
-                                self._draft_open = False
+                                self._stream_open = False
                                 self.add_event(
                                     "usage",
                                     role="system",

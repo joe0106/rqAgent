@@ -227,20 +227,27 @@ def route_review_action(state: AgentState):
         "redirect": "redirect",
     }[review_action]
 
-def answer_draft_q(state: AgentState) -> AgentState:
-    """使用者檢視LLM的草稿後提出的問題答覆"""
+def answer_draft_q(state: AgentState):
+    """使用者檢視LLM的草稿後提出的問題答覆；解答以 AIMessage 存入 messages，
+    並以 draft_stream 標籤讓 runner / ui_server 能經 messages stream 顯示。"""
     print("--- 正在呼叫LLM解答你的問題... ---")
 
     review_decision = state["review_decision"]
-    chain = build_chain(answer_draft_question, _get_base_llm()).with_config(tags = ["usage"])
+    chain = build_chain(answer_draft_question, _get_base_llm()).with_config(tags = ["draft_stream", "usage"])
     llm_response = chain.invoke({
-        "user_question": review_decision.question,
+        "user_question": review_decision.question or state["review_response"],
         "schema": state["llm_gen_schema"]
     })
-    print(llm_response.text)
-    state["review_action"] = None
-    state["review_decision"] = None
-    return state
+    return {
+        "messages": [
+            AIMessage(
+                content=llm_response.text,
+                additional_kwargs={"prompt_kind": "draft_answer"},
+            )
+        ],
+        "review_action": None,
+        "review_decision": None,
+    }
 
 # Tool call
 def prepare_save_tool_call(state: AgentState):
