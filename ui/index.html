@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rqAgent Chat</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">rq</div>
+        <div>
+          <h1>rqAgent</h1>
+          <p>需求整理 Chat</p>
+        </div>
+      </div>
+
+      <button id="newSessionBtn" class="new-session" type="button">+ 新增 session</button>
+      <p class="sidebar-hint">每個 session 會建立一條獨立的對話（thread_id），可同時進行多份需求整理，互不干擾。</p>
+
+      <ul id="sessionList" class="session-list"></ul>
+
+      <div class="sidebar-footer">本機服務 · 僅綁定 127.0.0.1</div>
+    </aside>
+
+    <main class="chat">
+      <header class="chat-header">
+        <div class="chat-title">
+          <h2 id="activeTitle">尚未選擇 session</h2>
+          <div id="headerMeta" class="header-meta"></div>
+        </div>
+        <div class="chat-actions">
+          <span id="statusPill" class="status-pill status-idle">idle</span>
+          <button id="renameBtn" class="ghost-btn" type="button" title="重新命名">&#9998; 改名</button>
+          <button id="deleteBtn" class="ghost-btn danger" type="button" title="刪除 session">&#128465; 刪除</button>
+        </div>
+      </header>
+
+      <section id="transcript" class="transcript" aria-live="polite"></section>
+
+      <div id="reviewChips" class="review-chips" hidden>
+        <span class="chips-label">Review 快捷回覆：</span>
+        <button type="button" data-send="save">&#128190; 存檔（save）</button>
+        <button type="button" data-fill="我想再改善這份草稿：">&#9998; 改善草稿</button>
+        <button type="button" data-fill="我想問這份草稿的一個問題：">&#128172; 詢問問題</button>
+        <button type="button" data-fill="/status">&#128202; /status</button>
+      </div>
+
+      <form id="composer" class="composer">
+        <input id="composerInput" type="text" enterkeyhint="send" autocomplete="off" placeholder="先點「新增 session」，再開始描述你的需求…">
+        <button id="sendBtn" class="send-btn" type="submit">送出</button>
+        <p class="composer-hint">Enter 送出（組字中的 Enter 只確定候選字）· Review 階段可輸入 <code>/status</code>、<code>/history</code> 查看狀態</p>
+      </form>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
