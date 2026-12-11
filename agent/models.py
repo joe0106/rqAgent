@@ -5,7 +5,7 @@ from models.ReviewAction import ReviewAction
 def create_base_llm():
     return ChatGoogleGenerativeAI(
         #model="gemini-3.5-flash",
-        model="gemini-3.1-flash-lite",
+        model="gemini-3.8-flash",
         temperature=0.7,
         max_output_tokens=5000,
         model_kwargs={"stream_usage": True}
