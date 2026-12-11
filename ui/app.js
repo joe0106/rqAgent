@@ -15,6 +15,12 @@ let activeId = localStorage.getItem("rqagent.ui.activeId") || null;
 let detail = null;
 let pollTimer = null;
 let atBottom = true;
+// transcript 增量渲染狀態：依 event.id 重用 DOM 節點，避免 polling 重建使 <details> 收起
+let renderedSessionId = null;
+let renderedMode = null; // "empty-no-session" | "empty-no-events" | "events"
+const renderedRows = new Map(); // event.id -> { row, streamPre }
+let runningRow = null;
+let lastSidebarSignature = null;
 
 function $(id) { return document.getElementById(id); }
 
@@ -54,6 +60,12 @@ function progressText(current) {
 
 /* ---------------- sidebar ---------------- */
 function renderSidebar() {
+  const signature = JSON.stringify({
+    activeId,
+    sessions: sessions.map((s) => [s.id, s.title, s.status, s.message_count, s.updated_at]),
+  });
+  if (signature === lastSidebarSignature) return;
+  lastSidebarSignature = signature;
   const list = $("sessionList");
   list.textContent = "";
   if (!sessions.length) {
@@ -147,45 +159,98 @@ function bubbleFor(event) {
   return row;
 }
 
+function emptyState(html) {
+  const empty = document.createElement("div");
+  empty.className = "empty-state";
+  empty.innerHTML = html;
+  return empty;
+}
+
 function renderTranscript() {
   const box = $("transcript");
+  const sessionId = detail ? detail.id : null;
+
+  // server 的 events 為 append-only，只有 draft/answer 的 text 會就地變長（同 id），故可依 id 對帳增量渲染
+  if (sessionId !== renderedSessionId) {
+    renderedSessionId = sessionId;
+    renderedRows.clear();
+    runningRow = null;
+    renderedMode = null;
+    box.textContent = "";
+  }
+
+  const events = detail ? detail.events || [] : [];
+  if (!detail || !events.length) {
+    const mode = detail ? "empty-no-events" : "empty-no-session";
+    if (renderedMode !== mode) {
+      renderedRows.clear();
+      runningRow = null;
+      renderedMode = mode;
+      box.textContent = "";
+      box.appendChild(emptyState(detail
+        ? '<div class="big">&#9997;&#65039;</div><h3>描述你的需求</h3>' +
+          "<p>rqAgent 會先打招呼並提出第一個問題，請在下方輸入框回答第一個功能性需求。你可以隨時切換到其他 session，進度不會互相干擾。</p>"
+        : '<div class="big">&#128172;</div><h3>開始一新的需求整理</h3>' +
+          "<p>點左欄「新增 session」，rqAgent 會先打招呼並提出第一個問題；在下方輸入框回答你想要的系統功能，流程會逐則向你追問（預設至少 5 則），完成度達標後自動產生需求草稿並進入 Review。</p>"));
+    }
+    return;
+  }
+  if (renderedMode !== "events") {
+    renderedRows.clear();
+    runningRow = null;
+    renderedMode = "events";
+    box.textContent = "";
+  }
+
   const nearBottom =
     box.scrollHeight - box.scrollTop - box.clientHeight < 90 || atBottom;
-
-  box.textContent = "";
-  if (!detail) {
-    const empty = document.createElement("div");
-    empty.className = "empty-state";
-    empty.innerHTML =
-      '<div class="big">&#128172;</div><h3>開始一新的需求整理</h3>' +
-      "<p>點左欄「新增 session」，rqAgent 會先打招呼並提出第一個問題；在下方輸入框回答你想要的系統功能，流程會逐則向你追問（預設至少 5 則），完成度達標後自動產生需求草稿並進入 Review。</p>";
-    box.appendChild(empty);
-    return;
+  let changed = false;
+  const seen = new Set();
+  for (const event of events) {
+    seen.add(event.id);
+    const existing = renderedRows.get(event.id);
+    if (existing) {
+      if (existing.streamPre && existing.streamPre.textContent !== event.text) {
+        existing.streamPre.textContent = event.text;
+        changed = true;
+      }
+      continue;
+    }
+    const row = bubbleFor(event);
+    renderedRows.set(event.id, {
+      row,
+      streamPre: row.querySelector("pre.draft-stream"),
+    });
+    if (runningRow) box.insertBefore(row, runningRow);
+    else box.appendChild(row);
+    changed = true;
   }
-
-  if (!detail.events.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty-state";
-    empty.innerHTML =
-      '<div class="big">&#9997;&#65039;</div><h3>描述你的需求</h3>' +
-      "<p>rqAgent 會先打招呼並提出第一個問題，請在下方輸入框回答第一個功能性需求。你可以隨時切換到其他 session，進度不會互相干擾。</p>";
-    box.appendChild(empty);
-    return;
+  for (const [id, entry] of renderedRows) {
+    if (!seen.has(id)) {
+      entry.row.remove();
+      renderedRows.delete(id);
+      changed = true;
+    }
   }
-
-  for (const event of detail.events) box.appendChild(bubbleFor(event));
 
   if (detail.status === "running") {
-    const row = document.createElement("div");
-    row.className = "row system";
-    const bubble = document.createElement("div");
-    bubble.className = "bubble system";
-    bubble.textContent = "處理中…";
-    row.appendChild(bubble);
-    box.appendChild(row);
+    if (!runningRow) {
+      runningRow = document.createElement("div");
+      runningRow.className = "row system";
+      const bubble = document.createElement("div");
+      bubble.className = "bubble system";
+      bubble.textContent = "處理中…";
+      runningRow.appendChild(bubble);
+      box.appendChild(runningRow);
+      changed = true;
+    }
+  } else if (runningRow) {
+    runningRow.remove();
+    runningRow = null;
+    changed = true;
   }
 
-  if (nearBottom) {
+  if (changed && nearBottom) {
     box.scrollTop = box.scrollHeight;
     atBottom = true;
   }
